@@ -134,7 +134,9 @@ public class NotificationEvent : ICustomNameEvent
 }
 ```
 
-The `CustomName` is displayed in the Hangfire Dashboard job list.
+The `CustomName` is displayed in the Hangfire Dashboard job list (requires wiring the dashboard with `UseExecutionFlowJobNames` — see [Configuration](Configuration#hangfire-dashboard-integration)).
+
+When no `CustomName` is provided, the name falls back to the handler's `[DisplayName]` attribute, then the handler type name, and finally the event type name when the handler is not registered in the process hosting the dashboard.
 
 ## Combining Custom ID and Custom Name
 

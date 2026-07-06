@@ -31,12 +31,9 @@ builder.Services.AddHangfireToExecutionFlow(options =>
 
 var app = builder.Build();
 
-// Optional: expose the Hangfire Dashboard
-app.UseHangfireDashboard("/hangfire", options: new DashboardOptions
-{
-    DisplayNameFunc = (context, job) =>
-        app.Services.GetRequiredService<IHangfireJobName>().GetName(job),
-});
+// Optional: expose the Hangfire Dashboard with ExecutionFlow job names
+app.UseHangfireDashboard("/hangfire",
+    options: new DashboardOptions().UseExecutionFlowJobNames(app.Services));
 
 app.Run();
 ```

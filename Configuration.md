@@ -243,14 +243,31 @@ options.OnTypeLoadFailure = context =>
 
 ## Hangfire Dashboard Integration
 
-Display ExecutionFlow job names in the Hangfire Dashboard:
+Display ExecutionFlow job names in the Hangfire Dashboard with the `UseExecutionFlowJobNames` extension:
 
 ```csharp
 using ExecutionFlow.Hangfire;
 
-app.UseHangfireDashboard("/hangfire", options: new DashboardOptions
-{
-    DisplayNameFunc = (context, job) =>
-        app.Services.GetRequiredService<IHangfireJobName>().GetName(job),
-});
+app.UseHangfireDashboard("/hangfire",
+    options: new DashboardOptions().UseExecutionFlowJobNames(app.Services));
 ```
+
+The `IHangfireJobName` is resolved lazily on the first dashboard render, so this can be called before the service provider is fully built. An overload accepting an `IHangfireJobName` instance directly is available for non-DI scenarios (e.g. `setup.JobNameGenerator`).
+
+### Job Name Resolution Order
+
+The default `IHangfireJobName` resolves display names in this order:
+
+**Event jobs:**
+1. `CustomName` from the published event (`ICustomNameEvent`)
+2. `[DisplayName]` attribute on the registered handler
+3. Registered handler type name
+4. Event type name (`[DisplayName]` attribute or type name) — used when the handler is not registered in the current process, e.g. a dashboard hosted on a producer-only app
+
+**Recurring jobs:**
+1. `[DisplayName]` attribute on the registered handler
+2. Handler type name — resolved from the job arguments, so it works even without the handler registered locally
+
+## Using Both Registration Methods Together
+
+`AddHangfireToExecutionFlow` and `AddExecutionFlowDispatcher` can coexist in the same container (e.g. consuming from one storage while publishing to another). The producer-only registration uses `TryAdd` semantics for shared services (`IExecutionFlowRegistry`, `IHangfireJobName`, `IJobIdGenerator`), so the full setup — the one that knows the handlers — always wins regardless of registration order. Job execution and dashboard naming are internally bound to the setup that configured them and are not affected by other registry registrations in the container.

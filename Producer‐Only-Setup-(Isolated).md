@@ -151,3 +151,16 @@ The two Hangfire instances (main and ExecutionFlow) are completely independent. 
 - Recurring jobs
 - State handlers
 - Handler types in DI
+
+Shared services (`IExecutionFlowRegistry`, `IHangfireJobName`, `IJobIdGenerator`) are registered with `TryAdd` semantics: if `AddHangfireToExecutionFlow` is also used in the same container, the full setup's registrations win regardless of call order.
+
+## Dashboard Job Names on Producer Hosts
+
+If the producer exposes a Hangfire Dashboard, use the naming extension:
+
+```csharp
+app.UseHangfireDashboard("/hangfire",
+    options: new DashboardOptions().UseExecutionFlowJobNames(app.Services));
+```
+
+When the producer does not register the handlers (they live only in the consumer), event jobs are named after the **event type** (its `[DisplayName]` attribute or type name), and recurring jobs after the handler type carried in the job arguments. Dashboards hosted on the consumer show the handler's registered display name as usual.
