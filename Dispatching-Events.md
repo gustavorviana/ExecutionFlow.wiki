@@ -136,7 +136,9 @@ public class NotificationEvent : ICustomNameEvent
 
 The `CustomName` is displayed in the Hangfire Dashboard job list (requires wiring the dashboard with `UseExecutionFlowJobNames` — see [Configuration](Configuration#hangfire-dashboard-integration)).
 
-When no `CustomName` is provided, the name falls back to the handler's `[DisplayName]` attribute, then the handler type name, and finally the event type name when the handler is not registered in the process hosting the dashboard.
+A non-empty `CustomName` always wins: nothing else (attributes, options or the execution plan) renames that job. Only when `CustomName` is `null` or empty does the name fall back to Hangfire's `[JobDisplayName]` on `HandleAsync`, then the handler's `[DisplayName]`, then the event's `[DisplayName]` when the handler isn't registered in the process hosting the dashboard, and finally the type's full name (`IJobIdGenerator`). See [Job Name Resolution Order](Configuration#job-name-resolution-order).
+
+> The execution plan's `DisplayName(...)` only applies to recurring handlers: event (queue) handlers can't be added to a plan, so a plan never renames an event job.
 
 ## Combining Custom ID and Custom Name
 

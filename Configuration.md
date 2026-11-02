@@ -264,15 +264,19 @@ The `IHangfireJobName` is resolved lazily on the first dashboard render, so this
 
 The default `IHangfireJobName` resolves display names in this order:
 
-**Event jobs:**
-1. `CustomName` from the published event (`ICustomNameEvent`)
-2. `[DisplayName]` attribute on the registered handler
-3. Registered handler type name
-4. Event type name (`[DisplayName]` attribute or type name) — used when the handler is not registered in the current process, e.g. a dashboard hosted on a producer-only app
+**Event jobs** (queue handlers, `IHandler<TEvent>`):
+1. `CustomName` from the published event (`ICustomNameEvent`), when it isn't `null` or empty. **It is never overridden**: no attribute, option or execution plan changes the name of a job whose event has a `CustomName`.
+2. Hangfire's `[JobDisplayName]` on the handler's `HandleAsync` (`{0}` is the event)
+3. `[DisplayName]` attribute on the registered handler class
+4. `[DisplayName]` on the event class, when the handler isn't registered in the current process (e.g. a dashboard hosted on a producer-only app)
+5. `IJobIdGenerator.GenerateId(type)` for the handler type (or the event type when the handler isn't registered); the default returns the type's full name
 
-**Recurring jobs:**
-1. `[DisplayName]` attribute on the registered handler
-2. Handler type name — resolved from the job arguments, so the handler doesn't need to be registered in DI locally. **However, the handler's assembly must be loadable in the process**: the argument is a `System.Type` that Hangfire deserializes when reading the job. Without the assembly, the dashboard shows `Error converting value "..." to type 'System.Type'` for that recurring job.
+Only a `null` or empty `CustomName` lets the name fall back to step 2 and below. Event handlers can't be configured through the execution plan (`ExecutionPlanner`, `GetPlanOf<T>()`, configuration classes), so the plan never names an event job.
+
+**Recurring jobs** (`IHandler`):
+1. The execution plan's `DisplayName(...)` (planner, configuration class or `GetPlanOf<T>()`)
+2. `[DisplayName]` attribute on the registered handler class
+3. `IJobIdGenerator.GenerateId(type)` for the handler type — resolved from the job arguments, so the handler doesn't need to be registered in DI locally. **However, the handler's assembly must be loadable in the process**: the argument is a `System.Type` that Hangfire deserializes when reading the job. Without the assembly, the dashboard shows `Error converting value "..." to type 'System.Type'` for that recurring job.
 
 > **Dashboard on a producer-only app:** the process hosting the dashboard must reference the assembly that contains the handlers. The recommended way is `AddExecutionFlowDispatcher(o => o.Scan(typeof(MyHandler).Assembly))`, which also enables `[DisplayName]` resolution. Otherwise recurring jobs cannot be deserialized and the dashboard shows `Error converting value ... to type 'System.Type'`. Jobs still run normally on the consumer.
 
