@@ -41,6 +41,8 @@ app.Run();
 
 When the event classes are available but you don't need to scan for handlers:
 
+> ⚠️ Don't host the Hangfire Dashboard in a producer configured this way unless it references the handlers' assembly. See [Configuration → Hangfire Dashboard Integration](Configuration#hangfire-dashboard-integration).
+
 ```csharp
 using ExecutionFlow.Abstractions;
 using ExecutionFlow.Hangfire.DependencyInjection;

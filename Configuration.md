@@ -66,6 +66,12 @@ setup.ConfigureActivator().Build();
 using var server = new BackgroundJobServer();
 ```
 
+## Recommended Project Layout
+
+Put handlers in their own project (like `Examples/ExecutionFlow.Examples.Handlers`), depending only on `ExecutionFlow`, the event contracts, and abstractions — not on infrastructure (databases, Docker, external clients). Implementations live in the consumer and are injected via interfaces.
+
+This lets both the consumer (`AddHangfireToExecutionFlow`) and the producer (`AddExecutionFlowDispatcher`, and any dashboard host) reference the handlers' assembly without pulling in the consumer's infrastructure.
+
 ## Options Reference
 
 ### HangfireOptions
@@ -266,7 +272,9 @@ The default `IHangfireJobName` resolves display names in this order:
 
 **Recurring jobs:**
 1. `[DisplayName]` attribute on the registered handler
-2. Handler type name — resolved from the job arguments, so it works even without the handler registered locally
+2. Handler type name — resolved from the job arguments, so the handler doesn't need to be registered in DI locally. **However, the handler's assembly must be loadable in the process**: the argument is a `System.Type` that Hangfire deserializes when reading the job. Without the assembly, the dashboard shows `Error converting value "..." to type 'System.Type'` for that recurring job.
+
+> **Dashboard on a producer-only app:** the process hosting the dashboard must reference the assembly that contains the handlers. The recommended way is `AddExecutionFlowDispatcher(o => o.Scan(typeof(MyHandler).Assembly))`, which also enables `[DisplayName]` resolution. Otherwise recurring jobs cannot be deserialized and the dashboard shows `Error converting value ... to type 'System.Type'`. Jobs still run normally on the consumer.
 
 ## Using Both Registration Methods Together
 
