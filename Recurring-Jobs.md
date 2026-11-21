@@ -1,15 +1,17 @@
-Recurring handlers (`IHandler`) run on a schedule: a cron expression or an interval. This page covers scheduling in Hangfire. For running the same handlers without Hangfire, see [Local Hosting](Local-Hosting).
+Recurring handlers (`IHandler`) run on a schedule: a cron expression or an interval. Schedules, IDs, time zones, overlap control and on/off are declared with core attributes and options, so every provider reads the same declaration. How precisely a schedule runs depends on the provider: the sections marked **(Hangfire)** apply only to it, and [Local Hosting](Local-Hosting) covers the local host.
+
+> **Provider support:** Hangfire, local host. See [Architecture and Providers](Architecture-and-Providers#provider-support). The examples use the Hangfire provider.
 
 ## Contents
 
 - [Prerequisites](#prerequisites)
 - [Run a handler on a cron schedule](#run-a-handler-on-a-cron-schedule)
 - [Run a handler every N minutes or hours](#run-a-handler-every-n-minutes-or-hours)
-- [Run a handler every few seconds](#run-a-handler-every-few-seconds)
+- [Run a handler every few seconds (Hangfire)](#run-a-handler-every-few-seconds-hangfire)
 - [Keep a stable ID and evaluate the cron in a time zone](#keep-a-stable-id-and-evaluate-the-cron-in-a-time-zone)
 - [Prevent overlapping runs](#prevent-overlapping-runs)
 - [Turn a handler off or run it only on demand](#turn-a-handler-off-or-run-it-only-on-demand)
-- [Choose which server runs a recurring job](#choose-which-server-runs-a-recurring-job)
+- [Choose which server runs a recurring job (Hangfire)](#choose-which-server-runs-a-recurring-job-hangfire)
 - [Reference](#reference)
 - [Troubleshooting](#troubleshooting)
 
@@ -44,11 +46,11 @@ public class DailyReportHandler : IHandler
 }
 ```
 
-The cron has 5 fields (`min hour day month weekday`), as in Hangfire, or 6 with a leading seconds field.
+The cron has 5 fields (`min hour day month weekday`), or 6 with a leading seconds field.
 
 ## Run a handler every N minutes or hours
 
-**Prefer a cron on Hangfire.** `[RecurringInterval]` is an alternative when "every N of time" reads better:
+`[RecurringInterval]` is an alternative when "every N of time" reads better than a cron:
 
 ```csharp
 using ExecutionFlow.Abstractions;
@@ -69,10 +71,10 @@ public class StockSyncHandler : IHandler
 
 - The format is `[d.]hh:mm:ss` (`"00:00:30"`, `"10:00:00"`, `"1.00:00:00"`). The minimum is one second.
 - An interval has no time zone: `RecurringTimeZone` doesn't apply, and a per-handler time zone is ignored with a trace warning.
-- An interval with an exact cron equivalent (it divides an hour, or a day in whole hours) is registered as that cron in UTC, aligned to the clock: every 15 minutes runs at :00, :15, :30, :45.
-- Any other interval (7 min, 90 min, 5 h) runs on a per-minute recurring job that skips each minute until the interval has passed since the last run, with about one minute of precision. Skipped minutes create no job. A manual `Trigger` always runs and counts as the last run.
+- **(Hangfire)** Prefer a cron. An interval with an exact cron equivalent (it divides an hour, or a day in whole hours) is registered as that cron in UTC, aligned to the clock: every 15 minutes runs at :00, :15, :30, :45.
+- **(Hangfire)** Any other interval (7 min, 90 min, 5 h) runs on a per-minute recurring job that skips each minute until the interval has passed since the last run, with about one minute of precision. Skipped minutes create no job. A manual `Trigger` always runs and counts as the last run.
 
-## Run a handler every few seconds
+## Run a handler every few seconds (Hangfire)
 
 Hangfire checks recurring jobs once per **scheduler polling interval** (`BackgroundJobServerOptions.SchedulePollingInterval`, 15 seconds by default), so it can't run a recurring job more often than that. ExecutionFlow can't read the server's options: set `HangfireOptions.SchedulePollingInterval` to the same value.
 
@@ -157,7 +159,7 @@ public class WeeklyReportHandler : IHandler
 
 ## Prevent overlapping runs
 
-If a run takes longer than the schedule, Hangfire starts the next one in parallel. `[NoOverlap(timeoutSeconds)]` prevents it: a run that starts while another is in progress waits for it, and fails if the timeout passes first. The timeout is mandatory.
+If a run takes longer than the schedule, providers start the next one in parallel by default. `[NoOverlap(timeoutSeconds)]` prevents it: a run that starts while another is in progress waits for it, and fails if the timeout passes first. The timeout is mandatory.
 
 ```csharp
 using ExecutionFlow.Abstractions;
@@ -173,11 +175,11 @@ public class ImportHandler : IHandler
 }
 ```
 
-`[NoOverlap]` is in the core package, so the handler doesn't depend on Hangfire's `[DisableConcurrentExecution]` (which still works). In the execution plan, `NoOverlap(TimeSpan)`/`AllowOverlap()` win over the attribute, and dependents never overlap.
+`[NoOverlap]` is in the core package, so every provider honors it, and the handler doesn't depend on Hangfire's `[DisableConcurrentExecution]` (which still works in Hangfire). In the execution plan, `NoOverlap(TimeSpan)`/`AllowOverlap()` win over the attribute, and dependents never overlap.
 
 ## Turn a handler off or run it only on demand
 
-A handler that doesn't auto-run is registered with `Cron.Never()`. This applies to the **whole storage**: the last `Build()` wins. `IRecurringTrigger` runs a handler on demand, whether or not it auto-runs.
+`GlobalRecurringAutoRun` and `GetPlanOf<T>().Enabled(...)` turn handlers on or off in every provider. In Hangfire, a handler that doesn't auto-run is registered with `Cron.Never()`; this applies to the **whole storage**, and the last `Build()` wins. Hangfire's `IRecurringTrigger` runs a handler on demand, whether or not it auto-runs.
 
 ```csharp
 using ExecutionFlow.Abstractions;
@@ -220,7 +222,7 @@ public class DataSyncHandler : IHandler
 
 `RemoveOrphanRecurringJobs` only removes ExecutionFlow recurring jobs. Recurring jobs created directly with Hangfire, or by other apps on the same storage, are left alone.
 
-## Choose which server runs a recurring job
+## Choose which server runs a recurring job (Hangfire)
 
 Use Hangfire queues: put `[Queue("reports")]` on the handler (or `.Queue("reports")` in the [execution plan](Execution-Plan)) and let only that server listen to the `reports` queue.
 
@@ -258,7 +260,9 @@ public class HourlyReportHandler : IHandler
 | `[DependsOn(typeof(T))]` | — | Prerequisite in the [execution plan](Execution-Plan) |
 | `[DependentRun(mode, interval)]` | — | Run mode of a dependent in the [execution plan](Execution-Plan) |
 
-### Options (`HangfireOptions`)
+### Options
+
+`GlobalRecurringAutoRun` and `RecurringTimeZone` exist in every provider's options; the others are Hangfire's (`HangfireOptions`). For the local host, see [Local Hosting → HostingOptions](Local-Hosting#hostingoptions).
 
 | Option | Type | Default | Description |
 |---|---|---|---|

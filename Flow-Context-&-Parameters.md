@@ -1,4 +1,4 @@
-`FlowContext` is the execution context passed to every handler. It gives the event payload, the logger, which job and attempt is running, and a parameter dictionary for this execution.
+`FlowContext` is the core execution context passed to every handler, by every provider. It gives the event payload, the logger, which job and attempt is running, and a parameter dictionary for this execution.
 
 The examples are `.cs` files in a project that references `ExecutionFlow` (the handler classes need nothing else). The `GetPerformContext()` example also needs `ExecutionFlow.Hangfire`.
 
@@ -37,7 +37,7 @@ public class OrderHandler : IHandler<OrderCreatedEvent>
 | `CustomId` | `string` | The custom ID of the job, if any |
 | `JobId` | `string` | The job ID; `null` outside Hangfire (new in 2.0) |
 | `AttemptNumber` | `int` | 1 for the first run, 2 for the first retry (new in 2.0) |
-| `Log` | `IExecutionLogger` | Logger (see [Console Logging & Progress Bars](Console-Logging-&-Progress-Bars)) |
+| `Log` | `IExecutionLogger` | Logger (see [Logging](Logging)) |
 | `Parameters` | `FlowParameters` | Values for this execution |
 
 ### Methods
@@ -75,7 +75,7 @@ public class HourlyReportHandler : IHandler
 | `Log` | `IExecutionLogger` | Logger |
 | `Parameters` | `FlowParameters` | Values for this execution |
 
-## Access Hangfire's PerformContext
+## Access the Provider's Context (Hangfire)
 
 When you really need Hangfire, use the extension from `ExecutionFlow.Hangfire`. It returns `null` outside Hangfire (for example in the [local host](Local-Hosting)):
 

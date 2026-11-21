@@ -1,4 +1,4 @@
-A consumer runs a Hangfire server that processes jobs enqueued by a separate producer service. The consumer registers all handlers and starts the background job server.
+**Hangfire provider.** A consumer runs a Hangfire server that processes jobs enqueued by a separate producer service. The consumer registers all handlers and starts the background job server.
 
 ## Prerequisites
 
@@ -203,7 +203,7 @@ public class SendEmailHandler : IHandler<SendEmailEvent>
 
 ## Producer + Consumer Architecture
 
-A typical deployment has two services sharing the same Hangfire storage. The event and handler classes live in a shared project referenced by both (see [Configuration → Recommended Project Layout](Configuration#recommended-project-layout)).
+A typical deployment has two services sharing the same Hangfire storage. The event and handler classes live in a shared project referenced by both (see [Configuration → Recommended Project Layout](Hangfire-Configuration#recommended-project-layout)).
 
 **Producer** (Web API):
 

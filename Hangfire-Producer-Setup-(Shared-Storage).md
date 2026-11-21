@@ -1,4 +1,4 @@
-This setup registers a producer-only dispatcher that uses the **same `JobStorage` already configured** with `AddHangfire()`. Use it when the Hangfire storage is already registered in DI and this service only publishes events.
+**Hangfire provider.** This setup registers a producer-only dispatcher that uses the **same `JobStorage` already configured** with `AddHangfire()`. Use it when the Hangfire storage is already registered in DI and this service only publishes events.
 
 ## Prerequisites
 
@@ -66,7 +66,7 @@ public class OrderCreatedHandler : IHandler<OrderCreatedEvent>
 
 When the event classes are available but you don't need to scan for handlers:
 
-> ⚠️ Don't host the Hangfire Dashboard in a producer configured this way unless it references the handlers' assembly. See [Configuration → Hangfire Dashboard Integration](Configuration#hangfire-dashboard-integration).
+> ⚠️ Don't host the Hangfire Dashboard in a producer configured this way unless it references the handlers' assembly. See [Configuration → Hangfire Dashboard Integration](Hangfire-Configuration#hangfire-dashboard-integration).
 
 ```csharp
 using ExecutionFlow.Abstractions;

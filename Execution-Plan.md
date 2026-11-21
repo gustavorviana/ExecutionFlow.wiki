@@ -1,4 +1,6 @@
-The execution plan declares which recurring handlers wait for which. A dependent never runs on data its prerequisites haven't produced yet. The plan lives in the core package (`ExecutionFlow`), so the same plan works in Hangfire and in the [local host](Local-Hosting).
+The execution plan declares which recurring handlers wait for which. A dependent never runs on data its prerequisites haven't produced yet. The plan lives in the core package (`ExecutionFlow`) and is validated without any provider; each provider enforces it at run time, so the same plan works in Hangfire, in the [local host](Local-Hosting), and in any future provider.
+
+> **Provider support:** Hangfire, local host. See [Architecture and Providers](Architecture-and-Providers#provider-support). The examples use the Hangfire provider; `options.UsePlan(...)` is the same call in `AddExecutionFlowHosting`.
 
 ## Contents
 

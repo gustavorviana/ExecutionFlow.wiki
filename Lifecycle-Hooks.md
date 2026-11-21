@@ -1,4 +1,6 @@
-Lifecycle hooks let you react to job state transitions in Hangfire. Implement one or more hook interfaces on a class and register it as a state handler.
+Lifecycle hooks let you react to job state transitions. The hook interfaces and their events live in the core (`ExecutionFlow.Abstractions.Events`), so a hook class depends only on `ExecutionFlow`; the provider fires them. Implement one or more hook interfaces on a class and register it as a state handler.
+
+> **Provider support:** Hangfire. See [Architecture and Providers](Architecture-and-Providers#provider-support). The examples use the Hangfire provider.
 
 ## Prerequisites
 
@@ -27,7 +29,7 @@ All events inherit from `ExecutionEvent`:
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `JobId` | `string` | Hangfire job identifier |
+| `JobId` | `string` | The provider's job identifier |
 | `CustomId` | `string` | Business identifier, or `null` |
 | `HandlerType` | `Type` | The handler type that processed the job |
 
@@ -157,7 +159,7 @@ public class PaymentHandler : IHandler<PaymentEvent>
 }
 ```
 
-## Things to Know
+## Things to Know (Hangfire)
 
 - **Where hooks run.** Hooks run inside Hangfire's state transition, in the process where it happens. `OnEnqueued` for a publish runs in the **producer**. Producer-only hosts (`BuildDispatcherOnly` / `AddExecutionFlowDispatcher`) fire **no** hooks. All other hooks run on the server processing the job.
 - **Scheduled jobs.** A job created with `Schedule(...)` fires no hook until it's due (`OnEnqueued`). To record the schedule itself, use the `PublishResult` returned by `Schedule`.

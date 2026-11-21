@@ -1,4 +1,8 @@
-Events are dispatched through `IEventDispatcher`, which enqueues them as background jobs processed by their registered handlers.
+`IEventDispatcher` is the core contract for publishing events: code that publishes depends only on `ExecutionFlow`, and the provider decides where the job waits and which process runs its handler. Custom IDs (`ICustomIdEvent`), custom names (`ICustomNameEvent`), the ID format and the deduplication rules are core concepts too.
+
+> **Provider support:** Hangfire (the local host runs only recurring handlers). See [Architecture and Providers](Architecture-and-Providers#provider-support).
+
+The examples use the Hangfire provider.
 
 ## Contents
 
@@ -170,7 +174,7 @@ public class PaymentService
 
 A `null` or empty `CustomId` means the event has no custom ID: `JobId` is the internal job ID and deduplication doesn't apply.
 
-The custom ID is stored with the job in the same storage operation, so a job never exists without it (with Hangfire's default `BackgroundJobClient`).
+In Hangfire, the custom ID is stored with the job in the same storage operation, so a job never exists without it (with Hangfire's default `BackgroundJobClient`).
 
 > ⚠️ **Attention:** `FlowContext.SetCustomId` is obsolete since 2.0 and will be removed in 3.0. Set the custom ID on the event: deduplication only uses the ID known at publish time. See [Migrating from 1.x to 2.0](Migrating-from-1.x-to-2.0#step-4-replace-setcustomid).
 
@@ -199,7 +203,7 @@ public class TenantOrderEvent : ICustomIdEvent
 
 ## Custom Display Name (Dashboard)
 
-Show a meaningful name in the Hangfire Dashboard by implementing `ICustomNameEvent` (namespace `ExecutionFlow.Abstractions` since 2.0). An event can implement it together with `ICustomIdEvent`:
+Give a job a meaningful name by implementing `ICustomNameEvent` (namespace `ExecutionFlow.Abstractions` since 2.0). An event can implement it together with `ICustomIdEvent`:
 
 ```csharp
 using ExecutionFlow.Abstractions;
@@ -222,9 +226,9 @@ public class InvoiceHandler : IHandler<InvoiceEvent>
 // Dashboard shows: "Generate invoice INV-2025-001 for Acme Corp"
 ```
 
-The name only appears when the dashboard is wired with `UseExecutionFlowJobNames` (see [Configuration](Configuration#hangfire-dashboard-integration)).
+In Hangfire, the name appears in the dashboard when it's wired with `UseExecutionFlowJobNames` (see [Hangfire Configuration](Hangfire-Configuration#hangfire-dashboard-integration)).
 
-A non-empty `CustomName` always wins: nothing else (attributes, options or the execution plan) renames that job. Only when `CustomName` is `null` or empty does the name fall back to Hangfire's `[JobDisplayName]` on `HandleAsync`, then the handler's `[DisplayName]`, then the event's `[DisplayName]` when the handler isn't registered in the process hosting the dashboard, and finally the type's full name (`IJobIdGenerator`). See [Job Name Resolution Order](Configuration#job-name-resolution-order).
+A non-empty `CustomName` always wins: nothing else (attributes, options or the execution plan) renames that job. In Hangfire, only when `CustomName` is `null` or empty does the name fall back to Hangfire's `[JobDisplayName]` on `HandleAsync`, then the handler's `[DisplayName]`, then the event's `[DisplayName]` when the handler isn't registered in the process hosting the dashboard, and finally the type's full name (`IJobIdGenerator`). See [Job Name Resolution Order](Hangfire-Configuration#job-name-resolution-order).
 
 > The execution plan's `DisplayName(...)` only applies to recurring handlers: event (queue) handlers can't be added to a plan, so a plan never renames an event job.
 
@@ -293,9 +297,9 @@ public class RecalculateCartHandler : IHandler<RecalculateCartEvent>
 | `SkipIfExists` | Returns `Enqueued = false`, the original job continues |
 | `ReplaceExisting` | Deletes the active job, enqueues the new one |
 
-### Lock options
+### Lock options (Hangfire)
 
-Each custom ID gets a reservation key in Hangfire storage, checked and written under a short distributed lock per custom ID. Publishes of different custom IDs never wait on each other.
+The Hangfire provider gives each custom ID a reservation key in its storage, checked and written under a short distributed lock per custom ID. Publishes of different custom IDs never wait on each other.
 
 | Option | Type | Default | Description |
 |---|---|---|---|

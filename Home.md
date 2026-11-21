@@ -1,41 +1,53 @@
-ExecutionFlow is a lightweight .NET framework for background jobs: handlers, recurring schedules (cron or intervals down to one second), execution plans with dependencies between jobs, overlap control, lifecycle hooks, and built-in logging.
+ExecutionFlow is a lightweight .NET framework for background work: handlers, recurring schedules (cron or intervals down to one second), execution plans with dependencies between jobs, overlap control, lifecycle hooks, and built-in logging.
 
-You write handlers against a dependency-free core and choose where they run: **Hangfire** (persistent queues, retries, distributed workers, dashboard) or the **.NET Generic Host** (recurring handlers inside your app, without Hangfire or storage).
+You write handlers against a **dependency-free core**, and a **provider** runs them. The core is the base: it defines handlers, schedules, plans, dispatching, hooks and logging. Providers implement it on top of an execution engine. Two providers exist today:
+
+- **Hangfire** (`ExecutionFlow.Hangfire`): persistent queues, retries, distributed workers and the dashboard.
+- **Local host** (`ExecutionFlow.Hosting`): recurring handlers inside the .NET Generic Host, without storage.
+
+Handlers don't change when you switch providers or when new providers are added. See [Architecture and Providers](Architecture-and-Providers) for what each provider supports.
 
 > 💡 **Upgrading from 1.x?** Start with [Migrating from 1.x to 2.0](Migrating-from-1.x-to-2.0).
 
 ## Packages
 
-| Package | Description |
-|---|---|
-| `ExecutionFlow` | Core abstractions, no external dependencies |
-| `ExecutionFlow.Hangfire` | Hangfire integration: dispatching, filters, execution manager |
-| `ExecutionFlow.Hangfire.DependencyInjection` | Microsoft DI extensions |
-| `ExecutionFlow.Hangfire.Console` | Console logging and progress bars (Hangfire.Console) |
-| `ExecutionFlow.Extensions.Logging` | Sends `context.Log` to `ILogger` (new in 2.0) |
-| `ExecutionFlow.Hosting` | Recurring handlers in the Generic Host, without Hangfire (new in 2.0) |
+| Package | Layer | Description |
+|---|---|---|
+| `ExecutionFlow` | Core | Handlers, attributes, execution plan, dispatching and hook contracts. No external dependencies |
+| `ExecutionFlow.Extensions.Logging` | Core bridge | Sends `context.Log` to `ILogger`, with any provider (new in 2.0) |
+| `ExecutionFlow.Hangfire` | Hangfire provider | Dispatching, filters, execution manager |
+| `ExecutionFlow.Hangfire.DependencyInjection` | Hangfire provider | Microsoft DI registration |
+| `ExecutionFlow.Hangfire.Console` | Hangfire provider | Dashboard console logging and progress bars |
+| `ExecutionFlow.Hosting` | Local host provider | Recurring handlers in the Generic Host (new in 2.0) |
 
 ## Pages
 
-**Getting started**
+**Start here**
 
-- [Handlers](Handlers)
-- [Configuration](Configuration)
+- [Getting Started](Getting-Started): tutorial, first jobs in a few minutes
+- [Architecture and Providers](Architecture-and-Providers): the core, the providers, and what each one supports
 - [Migrating from 1.x to 2.0](Migrating-from-1.x-to-2.0)
 
-**Setups**
+**Core (every provider)**
 
-- [Consumer-Only Setup](Consumer‐Only-Setup)
-- [Producer-Only Setup (Shared Hangfire)](Producer‐Only-Setup-(Shared-Hangfire))
-- [Producer-Only Setup (Isolated)](Producer‐Only-Setup-(Isolated))
-- [Local Hosting](Local-Hosting): without Hangfire
-
-**Features**
-
-- [Dispatching Events](Dispatching-Events): publish, schedule, custom ID, ID format, deduplication
-- [Recurring Jobs](Recurring-Jobs): cron, intervals, seconds, time zones, overlap
+- [Handlers](Handlers)
+- [Recurring Jobs](Recurring-Jobs): cron, intervals, time zones, overlap
 - [Execution Plan](Execution-Plan): dependencies between recurring handlers, handler configuration classes
+- [Dispatching Events](Dispatching-Events): publish, schedule, custom ID, ID format, deduplication
+- [Flow Context & Parameters](Flow-Context-&-Parameters)
 - [Lifecycle Hooks](Lifecycle-Hooks)
 - [Execution Manager](Execution-Manager)
-- [Flow Context & Parameters](Flow-Context-&-Parameters)
-- [Console Logging & Progress Bars](Console-Logging-&-Progress-Bars): also `ILogger` and custom loggers
+- [Logging](Logging): message templates, `ILogger`, custom loggers
+- [Testing Handlers](Testing-Handlers)
+
+**Hangfire provider**
+
+- [Hangfire Configuration](Hangfire-Configuration): setup, options, extension points, dashboard
+- [Hangfire Consumer Setup](Hangfire-Consumer-Setup)
+- [Hangfire Producer Setup (Shared Storage)](Hangfire-Producer-Setup-(Shared-Storage))
+- [Hangfire Producer Setup (Isolated)](Hangfire-Producer-Setup-(Isolated))
+- [Hangfire Console](Hangfire-Console): dashboard console and progress bars
+
+**Local host provider**
+
+- [Local Hosting](Local-Hosting)

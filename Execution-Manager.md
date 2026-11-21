@@ -1,4 +1,6 @@
-`IExecutionManager` queries, cancels and retries background jobs. Event jobs are identified by a **string ID**: the Hangfire job ID or the custom ID (the Hangfire ID is matched first). Recurring jobs are identified by **handler type** (`Type`).
+`IExecutionManager` is the core contract to query, cancel and retry jobs, so an API or admin screen can manage jobs without depending on a provider. Event jobs are identified by a **string ID**: the provider's job ID or the custom ID (the provider's ID is matched first). Recurring jobs are identified by **handler type** (`Type`).
+
+> **Provider support:** Hangfire (full and producer-only setups). See [Architecture and Providers](Architecture-and-Providers#provider-support). The examples use the Hangfire provider.
 
 An ID outside the [ID format](Dispatching-Events#id-format) throws `ArgumentException`. A `null` ID throws `ArgumentNullException`, and an empty or whitespace-only ID throws `ArgumentException`, instead of returning `false`.
 
@@ -12,7 +14,7 @@ dotnet add package Hangfire.AspNetCore
 dotnet add package Hangfire.SqlServer
 ```
 
-`IExecutionManager` is registered by `AddHangfireToExecutionFlow` and, since 2.0, by `AddExecutionFlowDispatcher` (producer-only). Without DI, use `setup.ExecutionManager`.
+In Hangfire, `IExecutionManager` is registered by `AddHangfireToExecutionFlow` and, since 2.0, by `AddExecutionFlowDispatcher` (producer-only). Without DI, use `setup.ExecutionManager`.
 
 ## Methods
 
@@ -43,7 +45,7 @@ builder.Services.AddHangfireToExecutionFlow(options => options.Scan(typeof(Payme
 
 var app = builder.Build();
 
-// Event jobs, by Hangfire job ID or custom ID
+// Event jobs, by job ID or custom ID
 app.MapGet("/jobs/{id}", (string id, IExecutionManager manager) =>
 {
     try
@@ -131,7 +133,7 @@ public class DataSyncHandler : IHandler
 
 ## Cancelling Jobs
 
-`Cancel` deletes a **scheduled**, enqueued or processing job, e.g. one created with `Schedule(..., TimeSpan.FromDays(3))`. Passing the exact Hangfire job ID (the `JobId` from `PublishResult` when there's no custom ID) deletes it directly, without scanning.
+`Cancel` deletes a **scheduled**, enqueued or processing job, e.g. one created with `Schedule(..., TimeSpan.FromDays(3))`. In Hangfire, passing the exact Hangfire job ID (the `JobId` from `PublishResult` when there's no custom ID) deletes it directly, without scanning.
 
 > 💡 **Tip:** a processing job marked as cancelled only stops if the handler observes its `CancellationToken`.
 
@@ -145,13 +147,13 @@ On a producer-only host, a cancelled job fires **no lifecycle hooks**, and its d
 - a storage connection stays open while the enumeration runs, so if each item needs slow processing, call `.ToList()` first;
 - it isn't a snapshot: jobs changing state during the enumeration may be skipped or repeated.
 
-`CountJobs` and `GetStateSummary` come from Hangfire's statistics and cover the **whole storage**, including jobs not created by ExecutionFlow, so they can be higher than what `GetJobs` returns. For `PrerequisitesNotMet`, `GetJobs` returns an empty sequence and `CountJobs` returns 0: Hangfire keeps no list for custom states.
+In Hangfire, `CountJobs` and `GetStateSummary` come from Hangfire's statistics and cover the **whole storage**, including jobs not created by ExecutionFlow, so they can be higher than what `GetJobs` returns. For `PrerequisitesNotMet`, `GetJobs` returns an empty sequence and `CountJobs` returns 0: Hangfire keeps no list for custom states.
 
 ### JobInfo Properties
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `JobId` | `string` | Hangfire job identifier |
+| `JobId` | `string` | The provider's job identifier |
 | `CustomId` | `string` | Business identifier (from `ICustomIdEvent`), or `null` |
 | `EventTypeName` | `string` | Event type name; `null` for recurring jobs |
 | `EventType` | `Type` | Event type; `null` if unavailable and for recurring jobs |

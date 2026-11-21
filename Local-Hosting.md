@@ -1,4 +1,4 @@
-`ExecutionFlow.Hosting` runs recurring handlers (`IHandler`) inside the .NET Generic Host, without Hangfire and without storage: a Windows service, a console app, or a one-off run. The handlers, schedules and [execution plans](Execution-Plan) are the same as in Hangfire.
+`ExecutionFlow.Hosting` is a provider that runs recurring handlers (`IHandler`) inside the .NET Generic Host, without storage: a Windows service, a console app, or a one-off run. It reads the same core declarations as every provider: handlers, schedules and [execution plans](Execution-Plan) don't change when you switch to it.
 
 ## Contents
 
@@ -58,12 +58,12 @@ public class TickHandler : IHandler
 
 At startup, the host logs one line per handler saying whether it was scheduled and, if not, why. The first run is at the first occurrence after the host starts, never at startup. Event handlers (`IHandler<TEvent>`) found by `Scan` are ignored by this provider.
 
-`context.Log` reaches `ILogger` with [`AddMicrosoftLogging()`](Console-Logging-&-Progress-Bars#send-logs-to-ilogger).
+`context.Log` reaches `ILogger` with [`AddMicrosoftLogging()`](Logging#send-logs-to-ilogger).
 
 ## Control intervals and overlapping runs
 
 - By default an interval runs on a fixed cadence from the host start. `IntervalFromEnd` waits the interval after each run ends instead.
-- Runs of the same handler may overlap, as in Hangfire. `[NoOverlap(seconds)]` or `NoOverlap(...)` makes a new run wait for the running one up to the timeout, then fail with an error log. `SkipWhenOverlapping` skips the occurrence instead.
+- Runs of the same handler may overlap by default. `[NoOverlap(seconds)]` or `NoOverlap(...)` makes a new run wait for the running one up to the timeout, then fail with an error log. `SkipWhenOverlapping` skips the occurrence instead.
 - Each skipped occurrence is logged at `Information`. With intervals of seconds that can be one line per second; `LogSkippedOccurrences = false` turns these lines off. Errors, warnings and the startup report are still logged.
 
 Each setting exists as a global option and as a per-handler extension on `GetPlanOf<T>()` or the execution plan:

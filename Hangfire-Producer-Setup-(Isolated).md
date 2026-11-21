@@ -1,4 +1,4 @@
-The isolated producer-only setup publishes jobs to a **separate Hangfire storage** without interfering with any existing Hangfire configuration in the process. No global filters, recurring jobs or server are registered.
+**Hangfire provider.** The isolated producer-only setup publishes jobs to a **separate Hangfire storage** without interfering with any existing Hangfire configuration in the process. No global filters, recurring jobs or server are registered.
 
 Use it when your application only needs to enqueue jobs that a separate consumer service processes.
 
@@ -156,4 +156,4 @@ With the `IExecutionManager` of a producer-only host:
 
 ## Dashboard Job Names on Producer Hosts
 
-When the producer doesn't register the handlers (they live only in the consumer), event jobs are named after the **event type** (its `[DisplayName]` or full type name), and recurring jobs after the handler type carried in the job arguments. Dashboards hosted on the consumer show the handler's display name as usual. See [Configuration → Job Name Resolution Order](Configuration#job-name-resolution-order).
+When the producer doesn't register the handlers (they live only in the consumer), event jobs are named after the **event type** (its `[DisplayName]` or full type name), and recurring jobs after the handler type carried in the job arguments. Dashboards hosted on the consumer show the handler's display name as usual. See [Configuration → Job Name Resolution Order](Hangfire-Configuration#job-name-resolution-order).

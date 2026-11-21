@@ -295,7 +295,7 @@ public class ManualOnlyHandler : IHandler
 - **Auto-run applies to the whole storage.** A handler that doesn't auto-run is registered with `Cron.Never()`, and the last `Build()` wins. In 1.x the server that fired the tick decided.
 - **`RemoveOrphanRecurringJobs`** only removes ExecutionFlow recurring jobs. Jobs created directly with Hangfire, or by other apps on the same storage, are left alone.
 - **Unregistered event types.** A job whose event type has no handler on the consumer fails without retries. Set `RetryUnregisteredEventJobs = true` if consumers with different handlers share a queue.
-- **Dashboard names.** Names that nothing defines now come from `IJobIdGenerator` (the full type name by default) instead of the class name. Hangfire's `[JobDisplayName]` on `HandleAsync` is honored, after `ICustomNameEvent`. A missing `IHangfireJobName` no longer breaks the dashboard. See [Configuration → Job Name Resolution Order](Configuration#job-name-resolution-order).
+- **Dashboard names.** Names that nothing defines now come from `IJobIdGenerator` (the full type name by default) instead of the class name. Hangfire's `[JobDisplayName]` on `HandleAsync` is honored, after `ICustomNameEvent`. A missing `IHangfireJobName` no longer breaks the dashboard. See [Configuration → Job Name Resolution Order](Hangfire-Configuration#job-name-resolution-order).
 - **Flow parameters.** Writing or removing an infrastructure parameter with a different casing (`"performcontext"`) throws; in 1.x it silently overwrote it.
 - **Custom name only from the event.** `HangfireJobInfo.Create` returns `null` for non-ExecutionFlow jobs, and `GetExpectedName` moved to `JobDisplayNameResolver`. Only affects code that customizes naming.
 
@@ -308,9 +308,9 @@ public class ManualOnlyHandler : IHandler
 | Execution plan: dependencies between recurring handlers, run modes, `[DependsOn]`, `[DependentRun]` | [Execution Plan](Execution-Plan) |
 | Handler configuration classes (`IHandlerConfiguration<T>`, EF Core style) and `GetPlanOf<T>()` | [Execution Plan](Execution-Plan#configure-handlers-in-classes) |
 | `ExecutionFlow.Hosting`: recurring handlers in the .NET Generic Host, without Hangfire | [Local Hosting](Local-Hosting) |
-| `ExecutionFlow.Extensions.Logging`: `context.Log` to `ILogger` | [Console Logging & Progress Bars](Console-Logging-&-Progress-Bars#send-logs-to-ilogger) |
+| `ExecutionFlow.Extensions.Logging`: `context.Log` to `ILogger` | [Logging](Logging#send-logs-to-ilogger) |
 | `[Deduplication]` per event type, lock timeout options | [Dispatching Events](Dispatching-Events#deduplication) |
 | `FlowContext.JobId`, `AttemptNumber`, `GetPerformContext()` | [Flow Context & Parameters](Flow-Context-&-Parameters) |
 | `HookErrorHandler` | [Lifecycle Hooks](Lifecycle-Hooks#handle-hook-errors) |
 | `IExecutionManager` on producer-only hosts, `HangfireSetup.ExecutionManager` | [Execution Manager](Execution-Manager) |
-| `ConsoleConfig.MinimumLevel`, `IExecutionLoggerContextFactory` | [Console Logging & Progress Bars](Console-Logging-&-Progress-Bars) |
+| `ConsoleConfig.MinimumLevel`, `IExecutionLoggerContextFactory` | [Logging](Logging) |

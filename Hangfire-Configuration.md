@@ -1,3 +1,5 @@
+This page configures the **Hangfire provider** (`ExecutionFlow.Hangfire`, `ExecutionFlow.Hangfire.DependencyInjection`). The core options (`ExecutionFlowOptions`) are listed here too, because `HangfireOptions` inherits them; they work the same in every provider.
+
 ## Contents
 
 - [Prerequisites](#prerequisites)
@@ -141,7 +143,7 @@ public class JobMonitor : IOnFailed
 ## Startup and Configuration Rules
 
 - Options are a fixed snapshot: every option (methods **and** properties) must be set inside `Configure`; changing one afterwards throws `InvalidOperationException`.
-- With DI, ExecutionFlow is built when the dispatcher is first resolved. Apps running a generic host (`Host.CreateApplicationBuilder`, ASP.NET Core) get that at startup automatically. Apps without a host must call `provider.StartExecutionFlow()` after building the provider (see [Consumer-Only Setup](Consumer‐Only-Setup#apps-without-a-generic-host)).
+- With DI, ExecutionFlow is built when the dispatcher is first resolved. Apps running a generic host (`Host.CreateApplicationBuilder`, ASP.NET Core) get that at startup automatically. Apps without a host must call `provider.StartExecutionFlow()` after building the provider (see [Hangfire Consumer Setup](Hangfire-Consumer-Setup#apps-without-a-generic-host)).
 - Hangfire's filters and job activator are process-wide, so only **one full Hangfire setup** is active per process: a second full `Build()` replaces the previous one's filters (its dispatcher keeps publishing, but its hooks stop). Producer-only setups are unlimited.
 - Without DI, call `setup.ConfigureActivator()` so Hangfire activates handlers through the setup; `Build()` and `ConfigureActivator()` share the same activator, in either order. The built-in activator registers types as singletons, creates other concrete types as transient, and throws on a constructor cycle.
 
@@ -166,7 +168,7 @@ This lets both the consumer (`AddHangfireToExecutionFlow`) and the producer (`Ad
 | `Scan(assembly[, predicate])`, `Add(type)` | Register handlers |
 | `UsePlan(plan)`, `UsePlanFromAssembly(...)` | Register an [execution plan](Execution-Plan) |
 | `GetPlanOf<T>()` / `GetPlanOf(type)` | Configure a registered recurring handler |
-| `AddLogger<T>()` / `AddLogger(type)` | Add a logger factory (see [Write a Custom Logger](Console-Logging-&-Progress-Bars#write-a-custom-logger)) |
+| `AddLogger<T>()` / `AddLogger(type)` | Add a logger factory (see [Write a Custom Logger](Logging#write-a-custom-logger)) |
 
 ### HangfireOptions
 

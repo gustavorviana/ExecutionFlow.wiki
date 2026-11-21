@@ -1,8 +1,10 @@
-ExecutionFlow has two handler types: **Event Handlers** for fire-and-forget or scheduled work, and **Recurring Handlers** for work on a schedule (cron or interval). Handlers only depend on the core `ExecutionFlow` package; they run in Hangfire or in the [local host](Local-Hosting).
+Handlers are the core of ExecutionFlow. There are two types: **Event Handlers** for fire-and-forget or scheduled work, and **Recurring Handlers** for work on a schedule (cron or interval). A handler depends only on the core `ExecutionFlow` package and doesn't know which provider runs it: the same class runs in [Hangfire](Hangfire-Configuration), in the [local host](Local-Hosting), or in any future provider.
+
+> **Provider support:** event handlers: Hangfire. Recurring handlers: Hangfire, local host. See [Architecture and Providers](Architecture-and-Providers#provider-support).
 
 ## Prerequisites
 
-Handler classes are `.cs` files in a project that references `ExecutionFlow`. The `Program.cs` examples are a project created with `dotnet new web` (implicit usings on):
+Handler classes are `.cs` files in a project that references only `ExecutionFlow`. The `Program.cs` examples register them in the Hangfire provider, in a project created with `dotnet new web` (implicit usings on):
 
 ```bash
 dotnet add package ExecutionFlow.Hangfire.DependencyInjection
@@ -108,9 +110,9 @@ public class EmailSentHandler : IHandler<EmailSentEvent>
 }
 ```
 
-### Hangfire Attributes
+### Provider Attributes (Hangfire)
 
-Hangfire native attributes on handlers are propagated automatically. `[NoOverlap]` from the core package can replace `[DisableConcurrentExecution]` (see [Recurring Jobs](Recurring-Jobs#prevent-overlapping-runs)).
+A provider can read its own attributes from the handler class. The Hangfire provider propagates Hangfire's native attributes automatically; other providers ignore them. Prefer the core attributes when one exists: `[NoOverlap]` from the core package can replace `[DisableConcurrentExecution]` (see [Recurring Jobs](Recurring-Jobs#prevent-overlapping-runs)).
 
 ```csharp
 using ExecutionFlow.Abstractions;
@@ -164,7 +166,7 @@ public class PriceSyncHandler : IHandler
 
 See [Recurring Jobs](Recurring-Jobs) for intervals, schedules below one minute, time zones and overlap control, and [Execution Plan](Execution-Plan) for handlers that wait for others.
 
-### Control and Trigger Recurring Jobs
+### Control and Trigger Recurring Jobs (Hangfire)
 
 ```csharp
 using ExecutionFlow.Abstractions;
