@@ -1,4 +1,14 @@
-This setup registers a producer-only dispatcher that uses the **same `JobStorage` already configured** via `AddHangfire()`. Use this when the Hangfire storage is already registered in DI and you only need to publish events from this service.
+This setup registers a producer-only dispatcher that uses the **same `JobStorage` already configured** with `AddHangfire()`. Use it when the Hangfire storage is already registered in DI and this service only publishes events.
+
+## Prerequisites
+
+The examples are the `Program.cs` of a project created with `dotnet new web` (implicit usings on):
+
+```bash
+dotnet add package ExecutionFlow.Hangfire.DependencyInjection
+dotnet add package Hangfire.AspNetCore
+dotnet add package Hangfire.SqlServer
+```
 
 ## With DI (Default Storage)
 
@@ -8,11 +18,10 @@ using ExecutionFlow.Hangfire.DependencyInjection;
 using Hangfire;
 
 var builder = WebApplication.CreateBuilder(args);
+var connectionString = builder.Configuration.GetConnectionString("hangfire");
 
 // Hangfire storage is registered here (required)
-builder.Services.AddHangfire(config =>
-    config.UseSqlServerStorage(
-        builder.Configuration.GetConnectionString("hangfire")));
+builder.Services.AddHangfire(config => config.UseSqlServerStorage(connectionString));
 
 // Uses the same JobStorage from AddHangfire()
 builder.Services.AddExecutionFlowDispatcher(options =>
@@ -22,19 +31,35 @@ builder.Services.AddExecutionFlowDispatcher(options =>
 
 var app = builder.Build();
 
-app.MapPost("/api/orders", (CreateOrderRequest request, IEventDispatcher dispatcher) =>
+app.MapPost("/api/orders", (string email, decimal total, IEventDispatcher dispatcher) =>
 {
     var result = dispatcher.Publish(new OrderCreatedEvent
     {
         OrderId = Guid.NewGuid().ToString(),
-        CustomerEmail = request.Email,
-        Total = request.Total
+        CustomerEmail = email,
+        Total = total
     });
 
     return Results.Ok(new { result.JobId, result.Enqueued });
 });
 
+// Since 2.0, producer-only hosts also get IExecutionManager
+app.MapDelete("/api/jobs/{id}", (string id, IExecutionManager manager) =>
+    manager.Cancel(id) ? Results.Ok() : Results.NotFound());
+
 app.Run();
+
+public class OrderCreatedEvent
+{
+    public string OrderId { get; set; }
+    public string CustomerEmail { get; set; }
+    public decimal Total { get; set; }
+}
+
+public class OrderCreatedHandler : IHandler<OrderCreatedEvent>
+{
+    public Task HandleAsync(FlowContext<OrderCreatedEvent> context, CancellationToken ct) => Task.CompletedTask;
+}
 ```
 
 ## With DI (No Handler Scan)
@@ -49,22 +74,21 @@ using ExecutionFlow.Hangfire.DependencyInjection;
 using Hangfire;
 
 var builder = WebApplication.CreateBuilder(args);
+var connectionString = builder.Configuration.GetConnectionString("hangfire");
 
-builder.Services.AddHangfire(config =>
-    config.UseSqlServerStorage(
-        builder.Configuration.GetConnectionString("hangfire")));
+builder.Services.AddHangfire(config => config.UseSqlServerStorage(connectionString));
 
-// No configuration needed - just register the dispatcher
+// No configuration needed: just register the dispatcher
 builder.Services.AddExecutionFlowDispatcher();
 
 var app = builder.Build();
 
-app.MapPost("/api/messages", (MessageRequest req, IEventDispatcher dispatcher) =>
+app.MapPost("/api/messages", (string from, string content, IEventDispatcher dispatcher) =>
 {
     var result = dispatcher.Publish(new SendMessageEvent
     {
-        From = req.From,
-        Content = req.Content,
+        From = from,
+        Content = content,
         SentAt = DateTime.UtcNow
     });
 
@@ -72,6 +96,13 @@ app.MapPost("/api/messages", (MessageRequest req, IEventDispatcher dispatcher) =
 });
 
 app.Run();
+
+public class SendMessageEvent
+{
+    public string From { get; set; }
+    public string Content { get; set; }
+    public DateTime SentAt { get; set; }
+}
 ```
 
 ## Difference from Full Setup
@@ -82,10 +113,12 @@ app.Run();
 | Process jobs (server) | Yes | No |
 | Recurring jobs registered | Yes | No |
 | Lifecycle hooks (state handlers) | Yes | No |
-| `IExecutionManager` | Yes | No |
+| `IExecutionManager` | Yes | Yes (new in 2.0; cancelling fires no hooks) |
 | `IRecurringTrigger` | Yes | No |
 | Global filters | Yes | No |
 | Handler types in DI | Yes | No |
+
+Register only one of the two in a container: registering both throws.
 
 ## Difference from Isolated Setup
 

@@ -1,4 +1,6 @@
-`FlowContext` is the execution context passed to every handler. It provides access to the event payload, logger, and a mutable parameter dictionary.
+`FlowContext` is the execution context passed to every handler. It gives the event payload, the logger, which job and attempt is running, and a parameter dictionary for this execution.
+
+The examples are `.cs` files in a project that references `ExecutionFlow` (the handler classes need nothing else). The `GetPerformContext()` example also needs `ExecutionFlow.Hangfire`.
 
 ## FlowContext&lt;TEvent&gt; (Event Handlers)
 
@@ -7,21 +9,22 @@ Available in `IHandler<TEvent>`:
 ```csharp
 using ExecutionFlow.Abstractions;
 
+public class OrderCreatedEvent
+{
+    public string OrderId { get; set; }
+}
+
 public class OrderHandler : IHandler<OrderCreatedEvent>
 {
-    public async Task HandleAsync(FlowContext<OrderCreatedEvent> context, CancellationToken ct)
+    public Task HandleAsync(FlowContext<OrderCreatedEvent> context, CancellationToken ct)
     {
-        // Access the event payload
         var order = context.Event;
 
-        // Log messages
-        context.Log.Info($"Processing order {order.OrderId}");
+        context.Log.Info("Processing order {OrderId}, job {JobId}, attempt {Attempt}",
+            order.OrderId, context.JobId, context.AttemptNumber);   // attempt 1 = first run, 2 = first retry
 
-        // Set a custom ID for tracking
-        context.SetCustomId($"order-{order.OrderId}");
-
-        // Read/write parameters
         context.Parameters["ProcessedBy"] = Environment.MachineName;
+        return Task.CompletedTask;
     }
 }
 ```
@@ -31,15 +34,17 @@ public class OrderHandler : IHandler<OrderCreatedEvent>
 | Property | Type | Description |
 |----------|------|-------------|
 | `Event` | `TEvent` | The event payload |
-| `CustomId` | `string` | The custom business ID, if set |
-| `Log` | `IExecutionLogger` | Logger for console output |
-| `Parameters` | `FlowParameters` | Mutable parameter dictionary |
+| `CustomId` | `string` | The custom ID of the job, if any |
+| `JobId` | `string` | The job ID; `null` outside Hangfire (new in 2.0) |
+| `AttemptNumber` | `int` | 1 for the first run, 2 for the first retry (new in 2.0) |
+| `Log` | `IExecutionLogger` | Logger (see [Console Logging & Progress Bars](Console-Logging-&-Progress-Bars)) |
+| `Parameters` | `FlowParameters` | Values for this execution |
 
 ### Methods
 
 | Method | Description |
 |--------|-------------|
-| `SetCustomId(string id)` | Sets the custom business identifier for this job |
+| `SetCustomId(string id)` | **Obsolete since 2.0, removed in 3.0.** Set the custom ID on the event with `ICustomIdEvent`: deduplication only uses the ID given at publish time. See [Migrating from 1.x to 2.0](Migrating-from-1.x-to-2.0#step-4-replace-setcustomid). |
 
 ## FlowContext (Recurring Handlers)
 
@@ -52,10 +57,11 @@ using ExecutionFlow.Attributes;
 [Recurring("0 * * * *")]
 public class HourlyReportHandler : IHandler
 {
-    public async Task HandleAsync(FlowContext context, CancellationToken ct)
+    public Task HandleAsync(FlowContext context, CancellationToken ct)
     {
-        context.Log.Info("Generating hourly report");
+        context.Log.Info("Generating hourly report, job {JobId}", context.JobId);
         context.Parameters["ReportTime"] = DateTime.UtcNow;
+        return Task.CompletedTask;
     }
 }
 ```
@@ -64,47 +70,72 @@ public class HourlyReportHandler : IHandler
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `Log` | `IExecutionLogger` | Logger for console output |
-| `Parameters` | `FlowParameters` | Mutable parameter dictionary |
+| `JobId` | `string` | The job ID; `null` outside Hangfire |
+| `AttemptNumber` | `int` | 1 for the first run, 2 for the first retry |
+| `Log` | `IExecutionLogger` | Logger |
+| `Parameters` | `FlowParameters` | Values for this execution |
+
+## Access Hangfire's PerformContext
+
+When you really need Hangfire, use the extension from `ExecutionFlow.Hangfire`. It returns `null` outside Hangfire (for example in the [local host](Local-Hosting)):
+
+```csharp
+using ExecutionFlow.Abstractions;
+using ExecutionFlow.Attributes;
+using ExecutionFlow.Hangfire;
+
+[Recurring("*/5 * * * *")]
+public class ServerInfoHandler : IHandler
+{
+    public Task HandleAsync(FlowContext context, CancellationToken ct)
+    {
+        var performContext = context.GetPerformContext();
+        context.Log.Info("Running on server {ServerId}", performContext?.ServerId);
+        return Task.CompletedTask;
+    }
+}
+```
 
 ## FlowParameters
 
-A case-insensitive dictionary with support for read-only infrastructure keys (set by the framework). Custom parameters can be added, modified, and removed freely.
+`Parameters` holds values for **this execution only**: they aren't persisted, passed to retries or shared with other jobs. The logger sees the same instance, so they're a good place for logging hints. Keys are case-insensitive.
 
 ```csharp
-public async Task HandleAsync(FlowContext<MyEvent> context, CancellationToken ct)
+using ExecutionFlow.Abstractions;
+
+public class MyEvent
 {
-    // Add custom parameters
-    context.Parameters["CorrelationId"] = Guid.NewGuid().ToString();
-    context.Parameters["BatchSize"] = 100;
+}
 
-    // Read parameters
-    if (context.Parameters.TryGetValue("CorrelationId", out var correlationId))
-        context.Log.Info($"Correlation: {correlationId}");
+public class MyHandler : IHandler<MyEvent>
+{
+    public Task HandleAsync(FlowContext<MyEvent> context, CancellationToken ct)
+    {
+        context.Parameters["CorrelationId"] = Guid.NewGuid().ToString();
+        context.Parameters["BatchSize"] = 100;
 
-    // Check existence
-    bool hasKey = context.Parameters.ContainsKey("CorrelationId");
+        if (context.Parameters.TryGetValue("CorrelationId", out var correlationId))
+            context.Log.Info("Correlation {CorrelationId}", correlationId);
 
-    // Remove parameters
-    context.Parameters.Remove("BatchSize");
+        bool hasKey = context.Parameters.ContainsKey("correlationid");   // true: keys are case-insensitive
+        context.Parameters.Remove("BatchSize");
 
-    // Count
-    int count = context.Parameters.Count;
+        foreach (var kvp in context.Parameters)
+            context.Log.Debug("{Key} = {Value}", kvp.Key, kvp.Value);
 
-    // Iterate
-    foreach (var kvp in context.Parameters)
-        context.Log.Debug($"{kvp.Key} = {kvp.Value}");
-
-    // Infrastructure parameters are READ-ONLY
-    // context.Parameters["PerformContext"] = null; // throws InvalidOperationException
+        // Infrastructure keys are read-only, in any casing:
+        // context.Parameters["PerformContext"] = null;   // throws InvalidOperationException
+        // context.Parameters["performcontext"] = null;   // throws too
+        return Task.CompletedTask;
+    }
 }
 ```
 
 ### Infrastructure vs Custom Parameters
 
-| Type | Set By | Modifiable | Examples |
+| Type | Set by | Modifiable | Examples |
 |------|--------|------------|----------|
-| Infrastructure | Framework | No (read-only) | `PerformContext`, `EventName` |
+| Infrastructure | Framework | No (read-only, any casing) | `PerformContext`, `CustomName` |
 | Custom | Handler code | Yes | Any key you add |
 
-Attempting to modify or remove an infrastructure parameter throws `InvalidOperationException`.
+Writing or removing an infrastructure parameter, in any casing, throws `InvalidOperationException`. Prefer `context.GetPerformContext()` and `ICustomNameEvent` on the event over reading these keys.

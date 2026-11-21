@@ -1,96 +1,151 @@
-`IExecutionManager` provides methods to query, cancel, and retry background jobs. Event jobs are identified by **custom ID** (`string`); recurring jobs are identified by **handler type** (`Type`).
+`IExecutionManager` queries, cancels and retries background jobs. Event jobs are identified by a **string ID**: the Hangfire job ID or the custom ID (the Hangfire ID is matched first). Recurring jobs are identified by **handler type** (`Type`).
 
-## Setup
+An ID outside the [ID format](Dispatching-Events#id-format) throws `ArgumentException`. A `null` ID throws `ArgumentNullException`, and an empty or whitespace-only ID throws `ArgumentException`, instead of returning `false`.
 
-`IExecutionManager` is automatically registered when using DI:
+## Prerequisites
+
+The example is the `Program.cs` of a project created with `dotnet new web` (implicit usings on):
+
+```bash
+dotnet add package ExecutionFlow.Hangfire.DependencyInjection
+dotnet add package Hangfire.AspNetCore
+dotnet add package Hangfire.SqlServer
+```
+
+`IExecutionManager` is registered by `AddHangfireToExecutionFlow` and, since 2.0, by `AddExecutionFlowDispatcher` (producer-only). Without DI, use `setup.ExecutionManager`.
+
+## Methods
+
+| Method | Returns | Description |
+|---|---|---|
+| `IsRunning(string id)` / `IsRunning(Type handler)` | `bool` | The job is processing |
+| `IsPending(string id)` / `IsPending(Type handler)` | `bool` | The job is waiting in a queue |
+| `Cancel(string id)` / `Cancel(Type handler)` | `bool` | Deletes a scheduled, enqueued or processing job; `true` if one was found |
+| `Retry(string id)` / `Retry(Type handler)` | `bool` | Requeues a failed job; `true` if one was found |
+| `GetJobs(JobState state)` | `IEnumerable<JobInfo>` | ExecutionFlow jobs in a state, read lazily |
+| `CountJobs(JobState state)` | `long` | Jobs in a state (whole storage) |
+| `GetStateSummary()` | `JobStateSummary` | Counts of every state (whole storage) |
+
+## Example: a Job Status API
 
 ```csharp
 using ExecutionFlow.Abstractions;
+using ExecutionFlow.Attributes;
+using ExecutionFlow.Hangfire.DependencyInjection;
+using Hangfire;
 
-public class JobController
+var builder = WebApplication.CreateBuilder(args);
+var connectionString = builder.Configuration.GetConnectionString("hangfire");
+
+builder.Services.AddHangfire(config => config.UseSqlServerStorage(connectionString));
+builder.Services.AddHangfireServer();
+builder.Services.AddHangfireToExecutionFlow(options => options.Scan(typeof(PaymentHandler).Assembly));
+
+var app = builder.Build();
+
+// Event jobs, by Hangfire job ID or custom ID
+app.MapGet("/jobs/{id}", (string id, IExecutionManager manager) =>
 {
-    private readonly IExecutionManager _manager;
-
-    public JobController(IExecutionManager manager)
+    try
     {
-        _manager = manager;
+        return Results.Ok(new
+        {
+            isRunning = manager.IsRunning(id),
+            isPending = manager.IsPending(id)
+        });
     }
+    catch (ArgumentException ex)   // ID outside the ID format
+    {
+        return Results.BadRequest(ex.Message);
+    }
+});
+
+app.MapDelete("/jobs/{id}", (string id, IExecutionManager manager) =>
+    manager.Cancel(id) ? Results.Ok("Job cancelled") : Results.NotFound());
+
+app.MapPost("/jobs/{id}/retry", (string id, IExecutionManager manager) =>
+    manager.Retry(id) ? Results.Ok("Job retried") : Results.NotFound("No failed job found"));
+
+// Recurring jobs, by handler type
+app.MapGet("/recurring/data-sync", (IExecutionManager manager) => Results.Ok(new
+{
+    isRunning = manager.IsRunning(typeof(DataSyncHandler)),
+    isPending = manager.IsPending(typeof(DataSyncHandler))
+}));
+
+app.MapDelete("/recurring/data-sync", (IExecutionManager manager) =>
+    manager.Cancel(typeof(DataSyncHandler)) ? Results.Ok() : Results.NotFound());
+
+// Listing and counting
+app.MapGet("/jobs/state/{state}", (JobState state, IExecutionManager manager) =>
+{
+    var jobs = manager.GetJobs(state)
+        .Take(50)
+        .Select(j => new
+        {
+            j.JobId,
+            j.CustomId,
+            Name = j.EventTypeName ?? j.HandlerType?.Name,
+            j.IsRecurring,
+            j.State,
+            j.StateChangedAt
+        })
+        .ToList();
+
+    return Results.Ok(new { count = manager.CountJobs(state), jobs });
+});
+
+app.MapGet("/jobs/summary", (IExecutionManager manager) =>
+{
+    var summary = manager.GetStateSummary();
+    return Results.Ok(new
+    {
+        summary.Enqueued,
+        summary.Processing,
+        summary.Scheduled,
+        summary.Succeeded,
+        summary.Failed,
+        summary.Cancelled
+    });
+});
+
+app.Run();
+
+public class PaymentEvent : ICustomIdEvent
+{
+    public string OrderId { get; set; }
+    public string CustomId => $"payment-{OrderId}";
 }
-```
 
-## Checking Job Status
+public class PaymentHandler : IHandler<PaymentEvent>
+{
+    public Task HandleAsync(FlowContext<PaymentEvent> context, CancellationToken ct) => Task.CompletedTask;
+}
 
-### Event Jobs (by Custom ID)
-
-```csharp
-// Is the job currently processing?
-bool running = _manager.IsRunning("payment-ORD-123");
-
-// Is the job enqueued, waiting to be processed?
-bool pending = _manager.IsPending("payment-ORD-123");
-```
-
-### Recurring Jobs (by Handler Type)
-
-```csharp
-// Is the recurring job currently processing?
-bool running = _manager.IsRunning(typeof(DataSyncHandler));
-
-// Is the recurring job enqueued, waiting to be processed?
-bool pending = _manager.IsPending(typeof(DataSyncHandler));
+[Recurring("*/5 * * * *")]
+public class DataSyncHandler : IHandler
+{
+    public Task HandleAsync(FlowContext context, CancellationToken ct) => Task.CompletedTask;
+}
 ```
 
 ## Cancelling Jobs
 
-### Event Jobs
+`Cancel` deletes a **scheduled**, enqueued or processing job, e.g. one created with `Schedule(..., TimeSpan.FromDays(3))`. Passing the exact Hangfire job ID (the `JobId` from `PublishResult` when there's no custom ID) deletes it directly, without scanning.
 
-```csharp
-_manager.Cancel("payment-ORD-123");
-```
+> 💡 **Tip:** a processing job marked as cancelled only stops if the handler observes its `CancellationToken`.
 
-### Recurring Jobs
+On a producer-only host, a cancelled job fires **no lifecycle hooks**, and its deduplication reservation key is released on the next publish of that custom ID, not immediately.
 
-```csharp
-_manager.Cancel(typeof(DataSyncHandler));
-```
+## Listing and Counting
 
-## Retrying Failed Jobs
+`GetJobs` returns only ExecutionFlow jobs and is **lazy**: it reads from storage page by page as you enumerate, so memory stays bounded. Page with `Skip`/`Take`. Keep in mind:
 
-Re-enqueues a failed job for reprocessing. Returns `true` if the job was found and re-enqueued.
+- enumerating twice queries the storage twice (call `.ToList()` to reuse the result);
+- a storage connection stays open while the enumeration runs, so if each item needs slow processing, call `.ToList()` first;
+- it isn't a snapshot: jobs changing state during the enumeration may be skipped or repeated.
 
-### Event Jobs
-
-```csharp
-bool retried = _manager.Retry("payment-ORD-123");
-if (!retried)
-    Console.WriteLine("No failed job found with that ID");
-```
-
-### Recurring Jobs
-
-```csharp
-bool retried = _manager.Retry(typeof(DataSyncHandler));
-```
-
-## Querying Jobs
-
-### Get Jobs by State
-
-```csharp
-using ExecutionFlow.Abstractions;
-
-var failedJobs = _manager.GetJobs(JobState.Failed);
-
-foreach (var job in failedJobs)
-{
-    Console.WriteLine($"Job {job.JobId}:");
-    Console.WriteLine($"  Custom ID:    {job.CustomId}");
-    Console.WriteLine($"  Event Type:   {job.EventTypeName}");
-    Console.WriteLine($"  Is Recurring: {job.IsRecurring}");
-    Console.WriteLine($"  State:        {job.State}");
-    Console.WriteLine($"  Changed At:   {job.StateChangedAt}");
-}
-```
+`CountJobs` and `GetStateSummary` come from Hangfire's statistics and cover the **whole storage**, including jobs not created by ExecutionFlow, so they can be higher than what `GetJobs` returns. For `PrerequisitesNotMet`, `GetJobs` returns an empty sequence and `CountJobs` returns 0: Hangfire keeps no list for custom states.
 
 ### JobInfo Properties
 
@@ -98,30 +153,12 @@ foreach (var job in failedJobs)
 |----------|------|-------------|
 | `JobId` | `string` | Hangfire job identifier |
 | `CustomId` | `string` | Business identifier (from `ICustomIdEvent`), or `null` |
-| `EventTypeName` | `string` | Event type name as string |
-| `EventType` | `Type` | Event type, or `null` if unavailable |
-| `IsRecurring` | `bool` | Whether this is a recurring service execution |
+| `EventTypeName` | `string` | Event type name; `null` for recurring jobs |
+| `EventType` | `Type` | Event type; `null` if unavailable and for recurring jobs |
+| `HandlerType` | `Type` | The handler type (set for recurring jobs) |
+| `IsRecurring` | `bool` | Whether this is a recurring job execution |
 | `State` | `JobState` | Current job state |
 | `StateChangedAt` | `DateTimeOffset?` | Timestamp of the last state change |
-
-### Count Jobs by State
-
-```csharp
-long failedCount = _manager.CountJobs(JobState.Failed);
-long processingCount = _manager.CountJobs(JobState.Processing);
-```
-
-### Get Summary of All States
-
-```csharp
-var summary = _manager.GetStateSummary();
-
-Console.WriteLine($"Enqueued:   {summary.Enqueued}");
-Console.WriteLine($"Processing: {summary.Processing}");
-Console.WriteLine($"Succeeded:  {summary.Succeeded}");
-Console.WriteLine($"Failed:     {summary.Failed}");
-Console.WriteLine($"Cancelled:  {summary.Cancelled}");
-```
 
 ## Job States
 
@@ -132,57 +169,5 @@ Console.WriteLine($"Cancelled:  {summary.Cancelled}");
 | `Succeeded` | Completed successfully |
 | `Failed` | Failed during execution |
 | `Cancelled` | Cancelled or deleted |
-
-## Full API Example
-
-```csharp
-using ExecutionFlow.Abstractions;
-
-app.MapGet("/api/jobs/status/{customId}", (string customId, IExecutionManager manager) =>
-{
-    return Results.Ok(new
-    {
-        isRunning = manager.IsRunning(customId),
-        isPending = manager.IsPending(customId)
-    });
-});
-
-app.MapPost("/api/jobs/cancel/{customId}", (string customId, IExecutionManager manager) =>
-{
-    manager.Cancel(customId);
-    return Results.Ok("Job cancelled");
-});
-
-app.MapPost("/api/jobs/retry/{customId}", (string customId, IExecutionManager manager) =>
-{
-    var retried = manager.Retry(customId);
-    return retried ? Results.Ok("Job retried") : Results.NotFound("No failed job found");
-});
-
-app.MapGet("/api/jobs/summary", (IExecutionManager manager) =>
-{
-    var summary = manager.GetStateSummary();
-    return Results.Ok(new
-    {
-        summary.Enqueued,
-        summary.Processing,
-        summary.Succeeded,
-        summary.Failed,
-        summary.Cancelled
-    });
-});
-
-app.MapGet("/api/jobs/{state}", (JobState state, IExecutionManager manager) =>
-{
-    var jobs = manager.GetJobs(state).Select(j => new
-    {
-        j.JobId,
-        j.CustomId,
-        j.EventTypeName,
-        j.IsRecurring,
-        j.StateChangedAt
-    });
-
-    return Results.Ok(jobs);
-});
-```
+| `Scheduled` | Waiting for its time: created with `Schedule(...)`, or a failed job waiting for an automatic retry (new in 2.0) |
+| `PrerequisitesNotMet` | A dependent of the [execution plan](Execution-Plan) skipped because a prerequisite had no new cycle (new in 2.0) |

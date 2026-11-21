@@ -1,110 +1,97 @@
-The isolated producer-only setup publishes jobs to a **separate Hangfire storage** without interfering with any existing Hangfire configuration in the process. No global filters, recurring jobs, or server are registered.
+The isolated producer-only setup publishes jobs to a **separate Hangfire storage** without interfering with any existing Hangfire configuration in the process. No global filters, recurring jobs or server are registered.
 
-Use this when your application only needs to enqueue jobs that will be processed by a separate consumer service.
+Use it when your application only needs to enqueue jobs that a separate consumer service processes.
+
+## Prerequisites
+
+The examples are the `Program.cs` of a project created with `dotnet new web` (implicit usings on):
+
+```bash
+dotnet add package ExecutionFlow.Hangfire.DependencyInjection
+dotnet add package Hangfire.AspNetCore
+dotnet add package Hangfire.SqlServer
+```
 
 ## With DI (Separate Storage)
 
 ```csharp
+using ExecutionFlow.Abstractions;
 using ExecutionFlow.Hangfire.DependencyInjection;
-using Hangfire;
 using Hangfire.SqlServer;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Separate storage for ExecutionFlow - does NOT touch GlobalConfiguration
-var executionFlowStorage = new SqlServerStorage(
-    builder.Configuration.GetConnectionString("executionflow-hangfire"));
+// Separate storage for ExecutionFlow: does NOT touch GlobalConfiguration
+var executionFlowStorage = new SqlServerStorage(builder.Configuration.GetConnectionString("executionflow-hangfire"));
 
 builder.Services.AddExecutionFlowDispatcher(
     _ => executionFlowStorage,
-    options =>
-    {
-        options.Scan(typeof(SendEmailHandler).Assembly);
-    });
+    options => options.Scan(typeof(SendEmailHandler).Assembly));
 
 var app = builder.Build();
 
-app.MapPost("/api/emails", (SendEmailRequest request, IEventDispatcher dispatcher) =>
+app.MapPost("/api/emails", (string to, string subject, IEventDispatcher dispatcher) =>
 {
-    var result = dispatcher.Publish(new SendEmailEvent
-    {
-        To = request.To,
-        Subject = request.Subject
-    });
-
+    var result = dispatcher.Publish(new SendEmailEvent { To = to, Subject = subject });
     return Results.Ok(new { result.JobId, result.Enqueued });
 });
 
 app.Run();
-```
 
-## With DI (No Configuration)
-
-If you only need to publish events and the handler assembly is already referenced:
-
-```csharp
-using ExecutionFlow.Hangfire.DependencyInjection;
-using Hangfire;
-using Hangfire.SqlServer;
-
-var builder = WebApplication.CreateBuilder(args);
-
-var storage = new SqlServerStorage(
-    builder.Configuration.GetConnectionString("hangfire"));
-
-builder.Services.AddExecutionFlowDispatcher(_ => storage);
-
-var app = builder.Build();
-
-app.MapPost("/api/messages", (MessageRequest request, IEventDispatcher dispatcher) =>
+public class SendEmailEvent
 {
-    var result = dispatcher.Publish(new SendMessageEvent
-    {
-        From = request.From,
-        Content = request.Content,
-        SentAt = DateTime.UtcNow
-    });
+    public string To { get; set; }
+    public string Subject { get; set; }
+}
 
-    return Results.Ok(new { result.JobId, result.Enqueued });
-});
-
-app.Run();
+public class SendEmailHandler : IHandler<SendEmailEvent>
+{
+    public Task HandleAsync(FlowContext<SendEmailEvent> context, CancellationToken ct) => Task.CompletedTask;
+}
 ```
+
+Without the `options` argument (`AddExecutionFlowDispatcher(_ => storage)`), the dispatcher publishes events whose handlers aren't scanned in this process.
 
 ## Without DI
 
 ```csharp
+using ExecutionFlow.Abstractions;
 using ExecutionFlow.Hangfire;
 using Hangfire.SqlServer;
 
-var storage = new SqlServerStorage("Server=myserver;Database=HangfireJobs;...");
+var storage = new SqlServerStorage("Server=localhost;Database=HangfireJobs;Integrated Security=true;TrustServerCertificate=true");
 
 var setup = new HangfireSetup();
-setup.Configure(options =>
+setup.Configure(options => options.Scan(typeof(SendEmailHandler).Assembly));
+
+IEventDispatcher dispatcher = setup.BuildDispatcherOnly(storage);
+
+dispatcher.Publish(new SendEmailEvent { To = "user@mail.com", Subject = "Welcome" });
+var scheduled = dispatcher.Schedule(new SendEmailEvent { To = "user@mail.com", Subject = "Reminder" }, TimeSpan.FromHours(1));
+
+// Check, cancel or retry jobs in that storage (new in 2.0)
+IExecutionManager manager = setup.ExecutionManager;
+manager.Cancel(scheduled.JobId);
+
+public class SendEmailEvent
 {
-    options.Scan(typeof(SendEmailHandler).Assembly);
-});
+    public string To { get; set; }
+    public string Subject { get; set; }
+}
 
-var dispatcher = setup.BuildDispatcherOnly(storage);
-
-// Publish events
-dispatcher.Publish(new SendEmailEvent
+public class SendEmailHandler : IHandler<SendEmailEvent>
 {
-    To = "user@mail.com",
-    Subject = "Welcome"
-});
-
-// Schedule events
-dispatcher.Schedule(
-    new SendReminderEvent { UserId = "user-42" },
-    TimeSpan.FromHours(1));
+    public Task HandleAsync(FlowContext<SendEmailEvent> context, CancellationToken ct) => Task.CompletedTask;
+}
 ```
 
 ## Coexisting with an Existing Hangfire Instance
 
-This is the key benefit of the isolated setup. Your application may already use Hangfire for other purposes. The producer-only setup creates its own storage connection and does not register any global filters or modify `GlobalConfiguration`:
+This is the key benefit of the isolated setup. Your application may already use Hangfire for other purposes. The producer-only setup uses its own storage and doesn't register global filters or change `GlobalConfiguration`:
 
 ```csharp
+using ExecutionFlow.Abstractions;
+using ExecutionFlow.Hangfire;
 using ExecutionFlow.Hangfire.DependencyInjection;
 using Hangfire;
 using Hangfire.SqlServer;
@@ -112,55 +99,61 @@ using Hangfire.SqlServer;
 var builder = WebApplication.CreateBuilder(args);
 
 // Existing Hangfire setup for other jobs (untouched)
-builder.Services.AddHangfire(config =>
-    config.UseSqlServerStorage(
-        builder.Configuration.GetConnectionString("main-hangfire")));
+builder.Services.AddHangfire(config => config.UseSqlServerStorage(builder.Configuration.GetConnectionString("main-hangfire")));
 builder.Services.AddHangfireServer();
 
 // ExecutionFlow uses a completely separate database
-var executionFlowStorage = new SqlServerStorage(
-    builder.Configuration.GetConnectionString("executionflow-hangfire"));
-
+var executionFlowStorage = new SqlServerStorage(builder.Configuration.GetConnectionString("executionflow-hangfire"));
 builder.Services.AddExecutionFlowDispatcher(
     _ => executionFlowStorage,
-    options =>
-    {
-        options.Scan(typeof(OrderCreatedHandler).Assembly);
-    });
+    options => options.Scan(typeof(OrderCreatedHandler).Assembly));
 
 var app = builder.Build();
+
+// Dashboard of the ExecutionFlow storage, with its job names
+app.UseHangfireDashboard("/executionflow", new DashboardOptions().UseExecutionFlowJobNames(app.Services), executionFlowStorage);
+
 app.Run();
+
+public class OrderCreatedEvent
+{
+    public string OrderId { get; set; }
+}
+
+public class OrderCreatedHandler : IHandler<OrderCreatedEvent>
+{
+    public Task HandleAsync(FlowContext<OrderCreatedEvent> context, CancellationToken ct) => Task.CompletedTask;
+}
 ```
 
-The two Hangfire instances (main and ExecutionFlow) are completely independent. They use different databases and do not share any state.
+The two Hangfire instances (main and ExecutionFlow) are independent. They use different databases and share no state.
 
 ## What Gets Registered
 
 | Service | Lifetime |
 |---------|----------|
 | `IEventDispatcher` | Singleton |
+| `IExecutionManager` | Singleton (new in 2.0) |
 | `IJobIdGenerator` | Singleton |
 | `IHangfireJobName` | Singleton |
 | `IExecutionFlowRegistry` | Singleton |
 
-**Not registered** (compared to full setup):
+**Not registered** (compared to the full setup):
+
 - `IHangfireDispatcher`
 - `IRecurringTrigger`
-- `IExecutionManager`
 - Hangfire filters
 - Recurring jobs
 - State handlers
 - Handler types in DI
 
-Shared services (`IExecutionFlowRegistry`, `IHangfireJobName`, `IJobIdGenerator`) are registered with `TryAdd` semantics: if `AddHangfireToExecutionFlow` is also used in the same container, the full setup's registrations win regardless of call order.
+With the `IExecutionManager` of a producer-only host:
+
+- a job cancelled there fires **no lifecycle hooks** (hooks only run where the full setup is built);
+- the deduplication reservation key of a job cancelled there is released on the next publish of that custom ID, not immediately.
+
+> ⚠️ **Changed in 2.0:** use **either** `AddHangfireToExecutionFlow` **or** `AddExecutionFlowDispatcher` in one container. Registering both throws, telling you which one to keep. The full setup also publishes.
 
 ## Dashboard Job Names on Producer Hosts
 
-If the producer exposes a Hangfire Dashboard, use the naming extension:
-
-```csharp
-app.UseHangfireDashboard("/hangfire",
-    options: new DashboardOptions().UseExecutionFlowJobNames(app.Services));
-```
-
-When the producer does not register the handlers (they live only in the consumer), event jobs are named after the **event type** (its `[DisplayName]` attribute or type name), and recurring jobs after the handler type carried in the job arguments. Dashboards hosted on the consumer show the handler's registered display name as usual.
+When the producer doesn't register the handlers (they live only in the consumer), event jobs are named after the **event type** (its `[DisplayName]` or full type name), and recurring jobs after the handler type carried in the job arguments. Dashboards hosted on the consumer show the handler's display name as usual. See [Configuration → Job Name Resolution Order](Configuration#job-name-resolution-order).

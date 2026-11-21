@@ -1,8 +1,18 @@
-ExecutionFlow has two handler types: **Event Handlers** for fire-and-forget or scheduled work, and **Recurring Handlers** for cron-based background tasks.
+ExecutionFlow has two handler types: **Event Handlers** for fire-and-forget or scheduled work, and **Recurring Handlers** for work on a schedule (cron or interval). Handlers only depend on the core `ExecutionFlow` package; they run in Hangfire or in the [local host](Local-Hosting).
+
+## Prerequisites
+
+Handler classes are `.cs` files in a project that references `ExecutionFlow`. The `Program.cs` examples are a project created with `dotnet new web` (implicit usings on):
+
+```bash
+dotnet add package ExecutionFlow.Hangfire.DependencyInjection
+dotnet add package Hangfire.AspNetCore
+dotnet add package Hangfire.SqlServer
+```
 
 ## Event Handler (`IHandler<TEvent>`)
 
-Processes a single event published via `Publish()` or `Schedule()`. The event payload is available through `context.Event`.
+Processes a single event published with `Publish()` or `Schedule()`. The event payload is in `context.Event`.
 
 ```csharp
 using ExecutionFlow.Abstractions;
@@ -15,14 +25,15 @@ public class OrderCreatedEvent
 
 public class OrderCreatedHandler : IHandler<OrderCreatedEvent>
 {
-    public async Task HandleAsync(FlowContext<OrderCreatedEvent> context, CancellationToken ct)
+    public Task HandleAsync(FlowContext<OrderCreatedEvent> context, CancellationToken ct)
     {
         var order = context.Event;
-        context.Log.Info($"Processing order {order.OrderId} (${order.Total})");
+        context.Log.Info("Processing order {OrderId} ({Total})", order.OrderId, order.Total);
 
         // your business logic here
 
         context.Log.Success("Order processed");
+        return Task.CompletedTask;
     }
 }
 ```
@@ -33,6 +44,43 @@ Handlers are registered as `Transient` in DI. You can inject any dependency:
 
 ```csharp
 using ExecutionFlow.Abstractions;
+using ExecutionFlow.Hangfire.DependencyInjection;
+using Hangfire;
+
+var builder = WebApplication.CreateBuilder(args);
+var connectionString = builder.Configuration.GetConnectionString("hangfire");
+
+builder.Services.AddSingleton<IEmailService, ConsoleEmailService>();
+builder.Services.AddHangfire(config => config.UseSqlServerStorage(connectionString));
+builder.Services.AddHangfireServer();
+builder.Services.AddHangfireToExecutionFlow(options => options.Scan(typeof(SendEmailHandler).Assembly));
+
+builder.Build().Run();
+
+public interface IEmailService
+{
+    Task SendAsync(string to, string subject, CancellationToken ct);
+}
+
+public class ConsoleEmailService : IEmailService
+{
+    public Task SendAsync(string to, string subject, CancellationToken ct)
+    {
+        Console.WriteLine($"Email to {to}: {subject}");
+        return Task.CompletedTask;
+    }
+}
+
+public class SendEmailEvent
+{
+    public string To { get; set; }
+    public string Subject { get; set; }
+}
+
+public class EmailSentEvent
+{
+    public string To { get; set; }
+}
 
 public class SendEmailHandler : IHandler<SendEmailEvent>
 {
@@ -53,137 +101,136 @@ public class SendEmailHandler : IHandler<SendEmailEvent>
         _dispatcher.Publish(new EmailSentEvent { To = context.Event.To });
     }
 }
+
+public class EmailSentHandler : IHandler<EmailSentEvent>
+{
+    public Task HandleAsync(FlowContext<EmailSentEvent> context, CancellationToken ct) => Task.CompletedTask;
+}
 ```
 
 ### Hangfire Attributes
 
-Hangfire native attributes on handlers are automatically propagated:
+Hangfire native attributes on handlers are propagated automatically. `[NoOverlap]` from the core package can replace `[DisableConcurrentExecution]` (see [Recurring Jobs](Recurring-Jobs#prevent-overlapping-runs)).
 
 ```csharp
 using ExecutionFlow.Abstractions;
 using Hangfire;
+
+public class PaymentEvent
+{
+    public string OrderId { get; set; }
+}
 
 [Queue("critical")]
 [AutomaticRetry(Attempts = 3, DelaysInSeconds = new[] { 60, 300, 900 })]
 [DisableConcurrentExecution(300)]
 public class PaymentHandler : IHandler<PaymentEvent>
 {
-    public async Task HandleAsync(FlowContext<PaymentEvent> context, CancellationToken ct)
+    public Task HandleAsync(FlowContext<PaymentEvent> context, CancellationToken ct)
     {
-        context.Log.Info("Processing payment...");
+        context.Log.Info("Processing payment {OrderId}", context.Event.OrderId);
+        return Task.CompletedTask;
     }
 }
 ```
 
 ## Recurring Handler (`IHandler`)
 
-Runs on a cron schedule. Uses the non-generic `IHandler` interface and requires the `[Recurring]` attribute.
+Runs on a schedule. Uses the non-generic `IHandler` interface and needs exactly one schedule: `[Recurring("<cron>")]`, `[RecurringInterval("hh:mm:ss")]`, or `Cron`/`Interval` in the [execution plan](Execution-Plan). A recurring handler without a schedule, or with both attributes, fails at `Configure`.
 
 ```csharp
 using System.ComponentModel;
 using ExecutionFlow.Abstractions;
 using ExecutionFlow.Attributes;
 
-[Recurring("*/5 * * * *")]
+[Recurring("*/5 * * * *")]                          // cron: every 5 minutes
 [DisplayName("Data Sync")]
 public class DataSyncHandler : IHandler
 {
-    public async Task HandleAsync(FlowContext context, CancellationToken ct)
+    public Task HandleAsync(FlowContext context, CancellationToken ct)
     {
         context.Log.Info("Syncing data...");
-        // your sync logic here
         context.Log.Success("Sync complete");
+        return Task.CompletedTask;
     }
+}
+
+[RecurringInterval("00:15:00", Id = "price-sync")]  // interval: every 15 minutes, with a stable ID
+public class PriceSyncHandler : IHandler
+{
+    public Task HandleAsync(FlowContext context, CancellationToken ct) => Task.CompletedTask;
 }
 ```
 
-### Recurring with Dependencies
+See [Recurring Jobs](Recurring-Jobs) for intervals, schedules below one minute, time zones and overlap control, and [Execution Plan](Execution-Plan) for handlers that wait for others.
+
+### Control and Trigger Recurring Jobs
 
 ```csharp
-using System.ComponentModel;
 using ExecutionFlow.Abstractions;
 using ExecutionFlow.Attributes;
+using ExecutionFlow.Hangfire;
+using ExecutionFlow.Hangfire.DependencyInjection;
+using Hangfire;
+
+var builder = WebApplication.CreateBuilder(args);
+var connectionString = builder.Configuration.GetConnectionString("hangfire");
+
+builder.Services.AddHangfire(config => config.UseSqlServerStorage(connectionString));
+builder.Services.AddHangfireServer();
+builder.Services.AddHangfireToExecutionFlow(options =>
+{
+    options.Scan(typeof(DailyCleanupHandler).Assembly);
+    options.GlobalRecurringAutoRun = true;                       // default: run every recurring job on schedule
+    options.GetPlanOf<ManualOnlyHandler>().Enabled(false);       // only via Trigger (SetJobAutoRun<T> is obsolete)
+    options.DisableRecurringRetries = true;                      // default: no automatic retries
+    options.RemoveOrphanRecurringJobs = true;                    // remove ExecutionFlow recurring jobs no longer in code
+});
+
+var app = builder.Build();
+
+app.MapPost("/admin/cleanup", (IRecurringTrigger trigger) =>
+{
+    trigger.Trigger(typeof(DailyCleanupHandler));   // by handler type
+    trigger.Trigger("manual-only");                 // or by job ID (the attribute's Id, or the full type name)
+    return Results.Accepted();
+});
+
+app.Run();
 
 [Recurring("0 0 * * *")]
-[DisplayName("Daily Cleanup")]
 public class DailyCleanupHandler : IHandler
 {
-    private readonly ICleanupService _cleanup;
-
-    public DailyCleanupHandler(ICleanupService cleanup)
+    public Task HandleAsync(FlowContext context, CancellationToken ct)
     {
-        _cleanup = cleanup;
-    }
-
-    public async Task HandleAsync(FlowContext context, CancellationToken ct)
-    {
-        context.Log.Info("Starting daily cleanup");
-        var deleted = await _cleanup.RemoveExpiredAsync(ct);
-        context.Log.Success($"Cleanup complete, removed {deleted} items");
+        context.Log.Success("Cleanup complete");
+        return Task.CompletedTask;
     }
 }
-```
 
-### Controlling Recurring Jobs
-
-```csharp
-// Auto-start all recurring jobs when server starts (default: true)
-options.GlobalRecurringAutoRun = true;
-
-// Disable auto-start for a specific handler
-options.SetJobAutoRun<ManualOnlyHandler>(false);
-
-// Disable automatic retries for recurring jobs (default: true)
-options.DisableRecurringRetries = true;
-
-// Remove recurring jobs from Hangfire that are no longer registered in code
-options.RemoveOrphanRecurringJobs = true;
-```
-
-### Triggering Recurring Jobs Manually
-
-```csharp
-using ExecutionFlow.Hangfire;
-
-public class AdminController
+[Recurring("* * * * *", Id = "manual-only")]
+public class ManualOnlyHandler : IHandler
 {
-    private readonly IRecurringTrigger _trigger;
-
-    public AdminController(IRecurringTrigger trigger)
+    public Task HandleAsync(FlowContext context, CancellationToken ct)
     {
-        _trigger = trigger;
-    }
-
-    public void TriggerSync()
-    {
-        // By handler type
-        _trigger.Trigger(typeof(DataSyncHandler));
-
-        // Or by job ID (defaults to handler's full type name)
-        _trigger.Trigger("MyApp.Handlers.DataSyncHandler");
+        context.Log.Warning("Manual handler triggered");
+        return Task.CompletedTask;
     }
 }
 ```
 
 ## Assembly Scanning
 
-Register all handlers from an assembly:
-
-```csharp
-// Scan all handlers in the assembly
-options.Scan(typeof(OrderCreatedHandler).Assembly);
-
-// Scan with a filter
-options.Scan(typeof(OrderCreatedHandler).Assembly, type =>
-    type.Namespace.StartsWith("MyApp.Handlers"));
-
-// Register a single handler explicitly
-options.Add(typeof(OrderCreatedHandler));
-```
+| Call | Registers |
+|---|---|
+| `options.Scan(assembly)` | Every handler in the assembly |
+| `options.Scan(assembly, type => ...)` | The handlers matching the predicate, e.g. `type => type.Namespace.StartsWith("MyApp.Handlers")` |
+| `options.Add(typeof(MyHandler))` | One handler |
 
 ### Scan Rules
 
-- Each event type (`TEvent`) can only have **one** handler.
+- Each event type (`TEvent`) can only have **one** handler. If an event needs several independent actions, publish one event per action: each gets its own job, retries and name.
 - A handler class cannot implement both `IHandler` and `IHandler<TEvent>`.
 - A handler class cannot implement `IHandler<T1>` and `IHandler<T2>` for different event types.
 - Abstract classes and interfaces are skipped.
+- The handler is chosen by the compile-time type of the published event. See [Dispatching Events → Handler Routing](Dispatching-Events#handler-routing).
